@@ -1,0 +1,44 @@
+name: Publish Meld Update Manifest
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. 0.1.1)"
+        required: true
+        type: string
+      notes:
+        description: "Release notes"
+        required: false
+        type: string
+      manifest_json:
+        description: "Contents of meld-update-manifest.json"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  publish-manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Write manifest and publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          RAW_VER: ${{ github.event.inputs.version }}
+          NOTES: ${{ github.event.inputs.notes }}
+          MANIFEST_JSON: ${{ github.event.inputs.manifest_json }}
+        run: |
+          VER="${RAW_VER#v}"
+          TAG="v${VER}"
+          printf '%s\n' "$MANIFEST_JSON" > meld-update-manifest.json
+          node -e "const fs=require('fs');const m=JSON.parse(fs.readFileSync('meld-update-manifest.json','utf8'));if(!m.version)throw new Error('manifest missing version');console.log('Validated manifest for v'+m.version);"
+          REL_NOTES="${NOTES:-Meld ${TAG} 官方发布清单。}"
+          if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" meld-update-manifest.json --clobber -R "$REPO"
+            gh release edit "$TAG" --notes "$REL_NOTES" -R "$REPO"
+          else
+            gh release create "$TAG" meld-update-manifest.json -R "$REPO" --title "Meld $TAG" --notes "$REL_NOTES"
+          fi
